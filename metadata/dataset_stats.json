@@ -1,0 +1,12 @@
+{
+  "version": "v0.1",
+  "generated": null,
+  "n_trials_total": 0,
+  "n_trials_pass": 0,
+  "n_sequences": {"train": 0, "val": 0, "test": 0},
+  "feature_dim": 18,
+  "input_len": 40,
+  "output_len": 80,
+  "scaler_fit_on_n_sequences": 0,
+  "notes": ""
+}
