@@ -21,14 +21,17 @@ Usage
   python preprocess/normalize.py
 """
 
+import datetime
+import json
 import pickle
 import sys
 import numpy as np
 from pathlib import Path
 from sklearn.preprocessing import StandardScaler
 
-LSTM_READY = Path("data/lstm_ready")
+LSTM_READY  = Path("data/lstm_ready")
 SCALER_PATH = LSTM_READY / "scaler.pkl"
+STATS_PATH  = Path("metadata/dataset_stats.json")
 
 FEATURE_NAMES = [
     "x", "y", "z",
@@ -72,6 +75,16 @@ def main() -> None:
         pickle.dump(scaler, f)
     print(f"\nScaler saved: {SCALER_PATH}")
     print("y_*.npy files are NOT touched — residuals stay in raw metres.")
+
+    # Update scaler_fit_on_n_sequences in dataset_stats.json
+    if STATS_PATH.exists():
+        with open(STATS_PATH) as f:
+            stats = json.load(f)
+        stats["scaler_fit_on_n_sequences"] = N
+        stats["generated"] = datetime.datetime.utcnow().isoformat(timespec="seconds") + "Z"
+        with open(STATS_PATH, "w") as f:
+            json.dump(stats, f, indent=2)
+        print(f"Updated scaler_fit_on_n_sequences={N} in {STATS_PATH}")
 
 
 if __name__ == "__main__":

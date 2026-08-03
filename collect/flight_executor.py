@@ -39,10 +39,11 @@ from pymavlink import mavutil
 import collect.logger_streams as ls
 
 # ---------------------------------------------------------------------------
-# MAVLink connection
+# MAVLink / MAVSDK connection (SITL defaults — override via airship_logger CLI)
 # ---------------------------------------------------------------------------
 MAVLINK_CONNECTION          = "udp:127.0.0.1:14540"
 MAVLINK_CONNECTION_FALLBACK = "udpin:0.0.0.0:14550"
+MAVSDK_CONNECTION           = "udpin://0.0.0.0:14540"
 
 # ---------------------------------------------------------------------------
 # Flight timing
@@ -300,9 +301,15 @@ async def wait_for_waypoint_reached(
 # MAVLink connection
 # ══════════════════════════════════════════════════════════════════════════
 
-def connect_mavlink():
-    """Connect pymavlink to PX4 onboard port; fall back to GCS port."""
-    for conn_str in (MAVLINK_CONNECTION, MAVLINK_CONNECTION_FALLBACK):
+def connect_mavlink(conn_strs: Optional[Tuple[str, ...]] = None):
+    """Connect pymavlink to PX4 onboard port; fall back to GCS port.
+
+    conn_strs : optional override list (used by --serial fan-out).
+                Default tries MAVLINK_CONNECTION then MAVLINK_CONNECTION_FALLBACK.
+    """
+    if conn_strs is None:
+        conn_strs = (MAVLINK_CONNECTION, MAVLINK_CONNECTION_FALLBACK)
+    for conn_str in conn_strs:
         try:
             conn = mavutil.mavlink_connection(conn_str)
             conn.wait_heartbeat(timeout=5)
@@ -311,7 +318,7 @@ def connect_mavlink():
             return conn, conn_str
         except Exception as exc:
             print(f"MAVLink connect failed for {conn_str}: {exc}")
-    raise RuntimeError("Could not connect pymavlink to PX4 on 14540 or 14550")
+    raise RuntimeError(f"Could not connect pymavlink via {list(conn_strs)}")
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -323,6 +330,8 @@ async def run(
         fly: bool = True,
         use_ros2: bool = True,
         trial_metadata: str = "",
+        mavsdk_conn: str = MAVSDK_CONNECTION,
+        mavlink_conns: Optional[Tuple[str, ...]] = None,
 ) -> None:
     """
     Main async entry point called by airship_logger.main().
@@ -334,9 +343,12 @@ async def run(
     fly            : if False, log only (--no-fly mode)
     use_ros2       : if False, skip Px4Ros2Logger (--no-ros2 mode)
     trial_metadata : string logged at start (trial_id, mission_type, seed)
+    mavsdk_conn    : MAVSDK system_address (default: SITL UDP listen 14540)
+    mavlink_conns  : pymavlink connection strings to try (default: SITL pair)
     """
     drone = System()
-    await drone.connect(system_address="udpin://0.0.0.0:14540")
+    print(f"Connecting MAVSDK via {mavsdk_conn}…")
+    await drone.connect(system_address=mavsdk_conn)
     async for state in drone.core.connection_state():
         if state.is_connected:
             break
@@ -359,9 +371,12 @@ async def run(
         await ls.log_event(lock, "ros2_disabled")
 
     # ── MAVLink connection ────────────────────────────────────────────────
-    print("Connecting to MAVLink (14540)…")
+    targets = mavlink_conns if mavlink_conns is not None else (
+        MAVLINK_CONNECTION, MAVLINK_CONNECTION_FALLBACK)
+    print(f"Connecting pymavlink via {list(targets)}…")
     loop = asyncio.get_event_loop()
-    mav_conn, mav_conn_str = await loop.run_in_executor(None, connect_mavlink)
+    mav_conn, mav_conn_str = await loop.run_in_executor(
+        None, lambda: connect_mavlink(mavlink_conns))
     await ls.log_event(lock, "mavlink_connected",
                        f"conn={mav_conn_str} sys={mav_conn.target_system}")
 

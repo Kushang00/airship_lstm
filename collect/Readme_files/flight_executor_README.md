@@ -525,3 +525,23 @@ asyncio event loop (single thread)
 All 12 tasks plus `run()` share the single asyncio thread.  MAVSDK telemetry streams are purely async (no blocking).  pymavlink's `recv_match()` is blocking — it runs in a `ThreadPoolExecutor` via `loop.run_in_executor()` inside `log_mavlink_messages()` so it does not block the event loop.
 
 `Px4Ros2Logger` runs in a **separate daemon thread** (not the asyncio thread).  Its callbacks write to `LOG_FILE` via `log_line_sync()` using the shared `lock`.
+
+---
+
+## cursor_changes
+
+Changes in this file from the Cursor USB/serial collection session (2026-08-03):
+
+- Added constant `MAVSDK_CONNECTION = "udpin://0.0.0.0:14540"` (same value that
+  was previously hardcoded inside `run()`)
+- `connect_mavlink(conn_strs=None)` — optional list override; default still
+  `(MAVLINK_CONNECTION, MAVLINK_CONNECTION_FALLBACK)`
+- `run(..., mavsdk_conn=MAVSDK_CONNECTION, mavlink_conns=None)` — connection
+  overrides threaded from `airship_logger` when `--serial` is used
+- Print which MAVSDK / pymavlink targets are being used
+- **Default SITL behaviour unchanged** when overrides are omitted
+
+USB/WSL PTY path does **not** open serial inside this file; `airship_logger`
+starts `serial_link.SerialUdpLink` and keeps this module on UDP.  See
+[Readme_serial_link.md](Readme_serial_link.md).
+

@@ -37,6 +37,8 @@ Usage
   python preprocess/build_windows.py
 """
 
+import datetime
+import json
 import sys
 import numpy as np
 import pandas as pd
@@ -61,9 +63,10 @@ FEATURE_COLS = [
 ]
 N_FEATURES = len(FEATURE_COLS)   # 18
 
-PROCESSED_DIR  = Path("data/processed")
-OUTPUT_DIR     = Path("data/lstm_ready")
-TRIAL_LOG_PATH = Path("metadata/trial_log.csv")
+PROCESSED_DIR    = Path("data/processed")
+OUTPUT_DIR       = Path("data/lstm_ready")
+TRIAL_LOG_PATH   = Path("metadata/trial_log.csv")
+STATS_PATH       = Path("metadata/dataset_stats.json")
 
 # ---------------------------------------------------------------------------
 # Window extraction
@@ -162,6 +165,36 @@ def main() -> None:
 
     print(f"\nTotal windows across all splits: {total_windows}")
     print("Run normalize.py next.")
+
+    # Update dataset_stats.json so metadata reflects the current build
+    n_sequences = {
+        split: int(len(X_list[0]) if len(X_list) == 1 else
+                   sum(len(x) for x in X_list))
+        for split, (X_list, _) in buckets.items()
+        if X_list
+    }
+    # Recount from saved files (handles the concatenation case correctly)
+    n_sequences_saved = {}
+    for split in ("train", "val", "test"):
+        p = OUTPUT_DIR / f"X_{split}.npy"
+        if p.exists():
+            n_sequences_saved[split] = int(np.load(p, mmap_mode="r").shape[0])
+
+    stats = {
+        "version":                  "v0.1",
+        "generated":                datetime.datetime.utcnow().isoformat(timespec="seconds") + "Z",
+        "n_trials_total":           int(len(trial_log)),
+        "n_trials_pass":            int(len(passing)),
+        "n_sequences":              n_sequences_saved,
+        "feature_dim":              N_FEATURES,
+        "input_len":                IN_LEN,
+        "output_len":               OUT_LEN,
+        "scaler_fit_on_n_sequences": n_sequences_saved.get("train", 0),
+        "notes":                    "",
+    }
+    with open(STATS_PATH, "w") as f:
+        json.dump(stats, f, indent=2)
+    print(f"Updated {STATS_PATH}")
 
 
 if __name__ == "__main__":

@@ -379,3 +379,25 @@ No connection string is needed — `Px4Ros2Logger` uses the ROS2 DDS discovery m
 3. The `px4_msgs` ROS2 package is built in your workspace
 
 Use `--no-ros2` if any of these are not satisfied.  MAVLink-only logging still captures all actuator and servo data.
+
+---
+
+## cursor_changes
+
+Changes in this file from the Cursor USB/serial collection session (2026-08-03):
+
+- Added CLI flags `--serial PATH` and `--baud N` (default `115200`)
+- On `--serial`: import and `start()` `collect.serial_link.SerialUdpLink`, then
+  `stop()` in a `finally` block around `asyncio.run(fx.run(...))`
+- Pass `mavsdk_conn=fx.MAVSDK_CONNECTION` and
+  `mavlink_conns=(fx.MAVLINK_CONNECTION_FALLBACK,)` into `fx.run` so pymavlink
+  listens on UDP 14550 while the fan-out feeds both 14540 and 14550
+- Print a warning when `--serial` is used without `--no-ros2`
+- Append `# serial=… baud=…` to the raw log header in serial mode
+- Usage docstring updated with a serial example
+- **Defaults without `--serial` are unchanged** (SITL UDP)
+
+Note: the older comment in this README that `--mav-conn` is “not yet
+implemented” is superseded for the USB case by `--serial` + `serial_link.py`.
+See [Readme_serial_link.md](Readme_serial_link.md).
+

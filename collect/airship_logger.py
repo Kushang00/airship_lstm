@@ -25,6 +25,7 @@ Usage
   python -m collect.airship_logger --trial-id 1 --mission-type randwp
   python -m collect.airship_logger --trial-id 2 --mission-type line --no-fly
   python -m collect.airship_logger --trial-id 3 --no-ros2
+  python -m collect.airship_logger --trial-id 1 --serial ~/ttyUSB0 --no-fly --no-ros2
 """
 
 import argparse
@@ -32,6 +33,7 @@ import asyncio
 import datetime
 import math
 from pathlib import Path
+from typing import Optional
 
 from mavsdk.offboard import PositionNedYaw
 
@@ -129,6 +131,14 @@ def main() -> None:
     parser.add_argument("--no-fly",       action="store_true")
     parser.add_argument("--no-ros2",      action="store_true")
     parser.add_argument("--log-file",     type=str, default=None)
+    parser.add_argument("--serial",       type=str, default=None,
+                        help="Serial/PTY path to PX4 (e.g. ~/ttyUSB0). "
+                             "Starts an in-process serial↔UDP fan-out so "
+                             "MAVSDK/pymavlink keep their SITL UDP defaults. "
+                             "Omit for normal SITL.")
+    parser.add_argument("--baud",         type=int, default=115200,
+                        help="Serial baud rate when --serial is set "
+                             "(default: 115200)")
     args = parser.parse_args()
 
     # NED z is negative above ground; silently correct a positive input
@@ -136,6 +146,26 @@ def main() -> None:
         args.hover_alt = -args.hover_alt
 
     seed = args.seed if args.seed is not None else args.trial_id * 1000
+
+    # ── Connection selection ──────────────────────────────────────────────
+    # Default: unchanged SITL UDP.  --serial owns the PTY exclusively and
+    # fans MAVLink out to local 14540 (MAVSDK) + 14550 (pymavlink).
+    mavsdk_conn   = fx.MAVSDK_CONNECTION
+    mavlink_conns = None   # → flight_executor default pair
+    serial_link: Optional[object] = None
+
+    if args.serial:
+        from collect.serial_link import SerialUdpLink
+        serial_dev = str(Path(args.serial).expanduser())
+        if not args.no_ros2:
+            print("WARNING: --serial without --no-ros2 — ROS2/uXRCE-DDS "
+                  "topics are usually unavailable over USB. "
+                  "Pass --no-ros2 unless a companion DDS agent is running.")
+        # Prefer the UDP listen port the fan-out feeds (skip 5 s timeout on
+        # the primary udp:14540 connect string, which targets MAVSDK's bind).
+        mavlink_conns = (fx.MAVLINK_CONNECTION_FALLBACK,)
+        serial_link = SerialUdpLink(serial_dev, baud=args.baud)
+        serial_link.start()
 
     # ── Configure LOG_FILE ────────────────────────────────────────────────
     if args.log_file:
@@ -161,6 +191,9 @@ def main() -> None:
                 f"goal_alt_m={fx.WAYPOINT_CONV_ALT_M} "
                 f"dwell_s={fx.WAYPOINT_HOLD_S} "
                 f"timeout_s={fx.WAYPOINT_CONV_TIMEOUT_S}\n")
+        if args.serial:
+            f.write(f"# serial={Path(args.serial).expanduser()} "
+                    f"baud={args.baud}\n")
 
     waypoints    = _build_waypoints(args, seed)
     trial_meta   = (f"trial_id={args.trial_id} "
@@ -173,13 +206,21 @@ def main() -> None:
           f"hover_alt={args.hover_alt} m NED  "
           f"{len(waypoints) - 1} mission waypoints (+1 hover-up)")
     print(f"Log: {log_path}")
+    if args.serial:
+        print(f"Serial: {Path(args.serial).expanduser()} @ {args.baud}")
 
-    asyncio.run(fx.run(
-        waypoints=waypoints,
-        fly=not args.no_fly,
-        use_ros2=not args.no_ros2,
-        trial_metadata=trial_meta,
-    ))
+    try:
+        asyncio.run(fx.run(
+            waypoints=waypoints,
+            fly=not args.no_fly,
+            use_ros2=not args.no_ros2,
+            trial_metadata=trial_meta,
+            mavsdk_conn=mavsdk_conn,
+            mavlink_conns=mavlink_conns,
+        ))
+    finally:
+        if serial_link is not None:
+            serial_link.stop()
 
 
 if __name__ == "__main__":

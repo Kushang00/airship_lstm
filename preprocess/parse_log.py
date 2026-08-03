@@ -121,10 +121,14 @@ def parse_txt(path: Path) -> dict[str, pd.DataFrame]:
                 if m:
                     row = {"time_s": t_rel}
                     for col, val in zip(cols, m.groups()):
-                        try:
-                            row[col] = float(val) if val is not None else float("nan")
-                        except (TypeError, ValueError):
-                            row[col] = float("nan")
+                        if topic == "event":
+                            # Keep event names/details as strings for phase tagging
+                            row[col] = val if val is not None else ""
+                        else:
+                            try:
+                                row[col] = float(val) if val is not None else float("nan")
+                            except (TypeError, ValueError):
+                                row[col] = float("nan")
                     topic_rows[topic].append(row)
                     break
 
@@ -147,17 +151,19 @@ def build_20hz_grid(topic_dfs: dict[str, pd.DataFrame],
     if not topic_dfs:
         raise ValueError("No topic data found in log file")
 
-    # Build time grid from earliest to latest timestamp across all topics
-    t_start = min(df.index.min() for df in topic_dfs.values())
-    t_end   = max(df.index.max() for df in topic_dfs.values())
+    # Build time grid from sensor topics only (events are phase markers, not samples)
+    sensor_dfs = {k: v for k, v in topic_dfs.items() if k != "event"}
+    if not sensor_dfs:
+        raise ValueError("No sensor topic data found in log file")
+
+    t_start = min(df.index.min() for df in sensor_dfs.values())
+    t_end   = max(df.index.max() for df in sensor_dfs.values())
     grid    = np.arange(t_start, t_end, 0.05)   # 20 Hz
 
     merged = pd.DataFrame(index=grid)
     merged.index.name = "time_s"
 
-    for topic, df in topic_dfs.items():
-        if topic == "event":
-            continue   # events are not interpolated — handled separately
+    for topic, df in sensor_dfs.items():
         # Reindex onto grid with interpolation
         combined = df.reindex(df.index.union(grid)).sort_index()
         interpolated = combined.interpolate(method="index").reindex(grid)

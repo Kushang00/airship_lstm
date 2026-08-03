@@ -8,13 +8,16 @@ collect/
 ├── airship_logger.py     CLI entry point (argparse, log header, wires modules)
 ├── flight_executor.py    Async flight state machine (arm → OFFBOARD → land)
 ├── logger_streams.py     All logging (ROS2, MAVLink, MAVSDK telemetry, params)
-└── mission_generator.py  Pure math (waypoints, parametric shapes, RNG)
+├── mission_generator.py  Pure math (waypoints, parametric shapes, RNG)
+└── serial_link.py        Serial↔UDP fan-out for USB / WSL PTY (--serial only)
 ```
 
-No file imports from a "later" file in that list.  
+No file imports from a "later" file in that list (except `airship_logger`
+optionally importing `serial_link` when `--serial` is passed).  
 `logger_streams` → no imports from this repo.  
 `flight_executor` → imports only `logger_streams`.  
-`airship_logger` → imports all three.
+`serial_link` → no imports from this repo.  
+`airship_logger` → imports all of the above.
 
 ---
 
@@ -35,6 +38,9 @@ python -m collect.airship_logger --trial-id 3 --no-fly
 
 # Circle mission, no ROS2 (useful if uXRCE agent is not running)
 python -m collect.airship_logger --trial-id 4 --mission-type circle --no-ros2
+
+# Real FC over WSL USB bridge (see WSL_bridge.md + Readme_serial_link.md)
+python -m collect.airship_logger --trial-id 1 --serial ~/ttyUSB0 --no-fly --no-ros2
 ```
 
 Logs go to: `data/raw/trial_NNN_TYPE_seedSEED.txt`
@@ -53,6 +59,8 @@ Logs go to: `data/raw/trial_NNN_TYPE_seedSEED.txt`
 | `--no-fly` | off | Log only — connect and log telemetry but never arm |
 | `--no-ros2` | off | Skip `Px4Ros2Logger` (use if uXRCE-DDS agent is not running) |
 | `--log-file PATH` | auto | Override the output `.txt` path |
+| `--serial PATH` | off | USB/WSL PTY path (e.g. `~/ttyUSB0`); starts `serial_link` fan-out. Omit for SITL. See [Readme_serial_link.md](Readme_serial_link.md) |
+| `--baud N` | `115200` | Serial baud when `--serial` is set |
 
 ---
 
@@ -444,3 +452,37 @@ One line per topic fire, space-separated `key=value`:
 `event` lines mark flight phases used by `parse_log.py` to assign the
 `phase` column.  `parse_log.py` reads all lines, builds per-topic streams,
 and resamples to a 20 Hz grid.
+
+---
+
+## cursor_changes
+
+Changes made in the Cursor session that introduced USB/WSL serial collection
+and a small preprocess/parse fix (2026-08-03).
+
+### New files
+- `collect/serial_link.py` — exclusive serial↔UDP fan-out (`SerialUdpLink`)
+- `collect/Readme_files/Readme_serial_link.md` — docs for the module above
+- `data/raw/trial_000_randwp_seed0.txt` — short dummy raw log for preprocess smoke tests
+- `WSL_bridge.md` (repo root) — Windows COM → WSL `~/ttyUSB0` TCP serial bridge notes
+
+### `collect/airship_logger.py`
+- Added CLI `--serial PATH` and `--baud N` (default 115200)
+- When `--serial` is set: start `SerialUdpLink`, pass `mavlink_conns=(MAVLINK_CONNECTION_FALLBACK,)`, stop link in `finally`
+- Warn if `--serial` without `--no-ros2`
+- Log header gains `# serial=… baud=…` when serial mode is used
+- SITL path (no `--serial`) unchanged
+
+### `collect/flight_executor.py`
+- Added `MAVSDK_CONNECTION = "udpin://0.0.0.0:14540"` (was a hardcoded literal in `run()`)
+- `connect_mavlink(conn_strs=None)` accepts an optional override list; default still tries 14540 then 14550
+- `run(..., mavsdk_conn=MAVSDK_CONNECTION, mavlink_conns=None)` — optional connection overrides; defaults preserve SITL behaviour
+
+### `preprocess/parse_log.py` (see also preprocess Readme)
+- Keep `event` name/detail as strings (phase tagging was broken when coerced to float → NaN)
+- Build the 20 Hz grid from **sensor** topics only (exclude `event` from `t_start`/`t_end`)
+
+### Related docs updated
+- This file: tree + CLI table + serial quick-start example
+- `airship_logger_README.md`, `flight_executor_README.md`, `Readme_parse_log.md` — each has a `cursor_changes` section
+

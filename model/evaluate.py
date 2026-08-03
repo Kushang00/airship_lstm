@@ -9,6 +9,8 @@ Usage
 """
 
 import argparse
+import datetime
+import json
 import pickle
 from pathlib import Path
 
@@ -108,6 +110,20 @@ def evaluate(args: argparse.Namespace) -> None:
         print(f"  {status} {key}: {val:.3f} m")
     print(f"  FDE @ 4.0s: {fde:.3f} m")
     print(f"  Target: ADE @ 4.0s < 0.50 m")
+
+    # Persist metrics so results survive after the terminal closes
+    PLOTS_DIR.mkdir(parents=True, exist_ok=True)
+    metrics_path = PLOTS_DIR / f"metrics_{args.split}.json"
+    metrics_record = {
+        "split":      args.split,
+        "evaluated":  datetime.datetime.utcnow().isoformat(timespec="seconds") + "Z",
+        "checkpoint": {"epoch": ckpt["epoch"], "val_loss": ckpt["val_loss"]},
+        **ade,
+        "FDE_4.0s":   fde,
+    }
+    with open(metrics_path, "w") as f:
+        json.dump(metrics_record, f, indent=2)
+    print(f"  Metrics saved: {metrics_path}")
 
     # ── Optional trajectory plots ─────────────────────────────────────────
     if args.plot:

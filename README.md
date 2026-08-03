@@ -47,6 +47,8 @@ preprocess/
   trim_and_derive.py     trim bookends, quality check → processed CSV
   build_windows.py       sliding windows → X/y .npy arrays
   normalize.py           StandardScaler fit on train, apply to all splits
+  README.md              first-time overview of the preprocess pipeline
+  Readme_files/          per-script detailed docs
 
 model/
   dataset.py             PyTorch Dataset + DataLoader factory
