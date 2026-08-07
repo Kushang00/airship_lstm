@@ -233,11 +233,17 @@ def process_file(txt_path: Path) -> Path:
 # ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print("Usage: python parse_log.py <file.txt | directory/>")
-        sys.exit(1)
-
-    target = Path(sys.argv[1])
+    DEBUG = False
+    if not DEBUG:
+        if len(sys.argv) < 2:
+            print("Usage: python parse_log.py <file.txt | directory/>")
+            sys.exit(1)
+        target = Path(sys.argv[1]).expanduser()
+    else:
+        # Hard-coded path for IDE debugging (cwd may not be the repo root).
+        # expanduser() required — Path("~") is literal otherwise.
+        target = Path("~/airship_lstm/data/raw/trial_000_randwp_seed0.txt").expanduser()
+        print(f"Target: {target}")
     if target.is_dir():
         files = sorted(target.glob("**/*.txt"))
     else:

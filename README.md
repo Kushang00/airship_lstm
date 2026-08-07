@@ -70,6 +70,18 @@ results/
   plots/                 trajectory comparison plots
 ```
 
+## Logging stack roles
+
+Three separate systems run during every trial. Only one of them produces LSTM training data.
+
+| Stack | Role | LSTM contribution |
+|-------|------|------------------|
+| **ROS2 / uXRCE-DDS** (`Px4Ros2Logger`) | Subscribes to PX4 internal uORB topics via the DDS bridge. Writes all `ros2 ...` lines to the log. | **All 18 features.** The only source `parse_log.py` parses. Must be running. |
+| **MAVSDK** | Arms the drone, streams OFFBOARD `PositionNedYaw` setpoints, checks waypoint convergence. Also writes backup telemetry (`mavsdk_pos_vel`, `mavsdk_att`, …) for diagnostics. | **None.** Backup lines are not parsed. MAVSDK is the pilot, not the recorder. |
+| **pymavlink** | Requests MAVLink stream rates at startup, logs raw MAVLink messages (`mavlink_...`) for debugging, downloads the PX4 parameter snapshot. | **None.** Diagnostic only. |
+
+> **Implication:** If the uXRCE-DDS bridge is not running (`event ros2_disabled` in the log), the entire trial is unusable for training — the features for setpoints, thrust, torque, servo tilt, and allocator status are not available over MAVLink/MAVSDK. Always confirm `event ros2_started` appears near the top of every log before processing.
+
 ## Full guide
 
 See `~/PX4-Autopilot/PX4-Autopilot-itvt/src/Airship_SITL_train.md` for complete documentation.

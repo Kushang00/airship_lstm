@@ -168,6 +168,16 @@ python3 model/train.py --epochs 150 --batch 256
 
 ## Core ideas (logic you need to know)
 
+### Logging stack — what each system contributes
+
+Three systems run concurrently during data collection. Only ROS2 feeds the parser.
+
+- **ROS2 / uXRCE-DDS** — the sole source of all 18 LSTM features. `parse_log.py` only matches lines prefixed `ros2 ...`. Topics: `vehicle_local_position`, `vehicle_local_position_setpoint`, `vehicle_attitude`, `vehicle_thrust_setpoint`, `vehicle_torque_setpoint`, `actuator_servos`, `control_allocator_status`.
+- **MAVSDK** — flies the mission (arm, OFFBOARD setpoints, waypoint convergence). Writes `mavsdk_pos_vel` / `mavsdk_att` / `mavsdk_yaw_rate` lines as diagnostic backup. No patterns for these exist in `parse_log.py`; they are ignored.
+- **pymavlink** — sets MAVLink stream rates, logs raw MAVLink messages, downloads the PX4 parameter snapshot. All written as `mavlink_...` lines; also ignored by the parser.
+
+A log with `event ros2_disabled` near the top has **zero parseable sensor data** — `build_20hz_grid` will raise `ValueError` immediately. Check for `event ros2_started` before running any preprocess step.
+
 ### Multi-rate → 20 Hz
 
 Raw logs interleave topics at different rates (`att` ~200 Hz, `loc_pos` ~100 Hz, …).  
